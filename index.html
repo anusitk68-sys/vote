@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voting DApp</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.14.0/ethers.umd.min.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 40px; background-color: #f4f7f6; }
+        .container { max-width: 600px; margin: auto; background: white; padding: 20px; border-radius: 10px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+        button { background-color: #007bff; color: white; border: none; padding: 10px 15px; cursor: pointer; border-radius: 5px; margin-top: 10px; }
+        button:hover { background-color: #0056b3; }
+        input { padding: 8px; width: 70%; margin-top: 10px; }
+        .status { margin-top: 20px; padding: 10px; background: #e2e3e5; border-radius: 5px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>🗳️ Voting Smart Contract Interface</h2>
+    <button id="connectBtn">Connect Wallet</button>
+    <p id="walletAddress">Not connected</p>
+
+    <div class="status">
+        <strong>Contract Status:</strong> <span id="voteState">Loading...</span>
+    </div>
+
+    <h3>Vote for Candidate</h3>
+    <input type="text" id="candidateName" placeholder="Enter candidate name">
+    <!-- แก้ไข id ให้ตรงกับ JavaScript -->
+    <button id="voteBtn">Vote</button>
+
+    <h3>Check Total Votes</h3>
+    <input type="text" id="checkCandidate" placeholder="Enter candidate name">
+    <!-- แก้ไข id ให้ตรงกับ JavaScript -->
+    <button id="checkBtn">Get Votes</button>
+    <p id="voteCountResult"></p>
+</div>
+
+<script>
+    const contractAddress = "0x17994b37ED0afE78fC9acC31c466922b3a37F03D"; 
+    
+    const contractABI = [
+	{
+		"inputs": [],
+		"name": "endVote",
+		"outputs": [],
+		"stateMutability": "nonpayable",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "startVote",
+		"outputs": [],
+		"stateMutability": "nonpayable",
+		"type": "function"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "string[]",
+				"name": "candidateNames",
+				"type": "string[]"
+			}
+		],
+		"stateMutability": "nonpayable",
+		"type": "constructor"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "string",
+				"name": "candidate",
+				"type": "string"
+			}
+		],
+		"name": "voteForCandidate",
+		"outputs": [],
+		"stateMutability": "nonpayable",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "candidateCount",
+		"outputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"name": "candidateList",
+		"outputs": [
+			{
+				"internalType": "string",
+				"name": "",
+				"type": "string"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "state",
+		"outputs": [
+			{
+				"internalType": "enum Voting.State",
+				"name": "",
+				"type": "uint8"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "string",
+				"name": "candidate",
+				"type": "string"
+			}
+		],
+		"name": "totalVotesFor",
+		"outputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	}
+]
+    let provider;
+    let signer;
+    let contract;
+
+    const stateMapping = { 0: "Created", 1: "Voting", 2: "Ended" };
+
+    async function init() {
+    try {
+        if (window.ethereum) {
+            provider = new ethers.BrowserProvider(window.ethereum);
+            document.getElementById("connectBtn").addEventListener("click", connectWallet);
+            document.getElementById("voteBtn").addEventListener("click", vote);
+            document.getElementById("checkBtn").addEventListener("click", getVotes);
+            document.getElementById("voteState").innerText = "Not Connected (Click Connect Wallet)";
+
+            window.ethereum.on('accountsChanged', () => {
+                connectWallet();
+            });
+        } else {
+            document.getElementById("voteState").innerText = "Please install MetaMask!";
+            alert("Please install MetaMask!");
+        }
+    } catch (e) {
+        console.error("Init error:", e);
+    }
+}
+
+    async function connectWallet() {
+        try {
+            await window.ethereum.request({ method: 'eth_requestAccounts' });
+            signer = await provider.getSigner();
+            const address = await signer.getAddress();
+            document.getElementById("walletAddress").innerText = `Connected: ${address.substring(0, 6)}...${address.substring(38)}`;
+            
+            contract = new ethers.Contract(contractAddress, contractABI, signer);
+            await getContractState();
+        } catch (err) {
+            console.error(err);
+            alert("Failed to connect wallet: " + err.message);
+        }
+    }
+
+    async function getContractState() {
+        try {
+            if (!contract) return;
+            const state = await contract.state();
+            document.getElementById("voteState").innerText = stateMapping[Number(state)] || "Unknown";
+        } catch (err) {
+            console.error(err);
+            document.getElementById("voteState").innerText = "Connected (Contract not started yet)";
+        }
+    }
+
+    async function vote() {
+        if (!contract) return alert("Please connect wallet first!");
+        const candidate = document.getElementById("candidateName").value.trim();
+        if (!candidate) return alert("Please enter a name");
+        try {
+            const tx = await contract.voteForCandidate(candidate);
+            alert("Transaction sent! Waiting for confirmation...");
+            await tx.wait();
+            alert("Voted successfully!");
+        } catch (err) {
+            alert("Error: " + (err.reason || err.message));
+        }
+    }
+
+    async function getVotes() {
+        if (!contract) return alert("Please connect wallet first!");
+        const candidate = document.getElementById("checkCandidate").value.trim();
+        if (!candidate) return alert("Please enter a name");
+        try {
+            const votes = await contract.totalVotesFor(candidate);
+            document.getElementById("voteCountResult").innerText = `${candidate} has ${votes.toString()} votes.`;
+        } catch (err) {
+            alert("Error: " + (err.reason || err.message));
+        }
+    }
+
+    window.onload = init;
+</script>
+</body>
+</html>
